@@ -14,15 +14,15 @@ Use the batteries-included facade (recommended):
 
 ```toml
 [dependencies]
-lipgloss-extras = { version = "0.1.0", features = ["lists"] }
+lipgloss-extras = { version = "0.1.2", features = ["lists"] }
 ```
 
 Or depend directly on the component (add `lipgloss` for styling):
 
 ```toml
 [dependencies]
-lipgloss-list = "0.1.0"
-lipgloss = "0.1.0"
+lipgloss-list = "0.1.2"
+lipgloss = "0.1.2"
 ```
 
 ### Quick start

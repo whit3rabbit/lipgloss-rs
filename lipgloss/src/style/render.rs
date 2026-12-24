@@ -131,7 +131,7 @@ impl Style {
                     if parts.is_empty() {
                         parts.push(String::new());
                     }
-                    wrapped_lines.extend(parts.into_iter());
+                    wrapped_lines.extend(parts);
                 }
                 rendered = wrapped_lines.join("\n");
             }

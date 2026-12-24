@@ -10,7 +10,7 @@
 //! Example:
 //! ```toml
 //! [dependencies]
-//! lipgloss-extras = { version = "0.1.0", features = ["full"] }
+//! lipgloss-extras = { version = "0.1.2", features = ["full"] }
 //! ```
 //!
 //! ```rust
