@@ -84,7 +84,7 @@ Start with everything (core + extras) — recommended:
 
 ```toml
 [dependencies]
-lipgloss-extras = { version = "0.1.2", features = ["full"] }
+lipgloss-extras = { version = "0.1.3", features = ["full"] }
 ```
 
 Lipgloss-extras (Lipgloss + Extras) will always bring core package over.
@@ -104,14 +104,14 @@ Pick-and-choose features:
 
 ```toml
 [dependencies]
-lipgloss-extras = { version = "0.1.2", features = ["lists", "tables"] }
+lipgloss-extras = { version = "0.1.3", features = ["lists", "tables"] }
 ```
 
 Prefer core only? You can depend directly on `lipgloss`:
 
 ```toml
 [dependencies]
-lipgloss = "0.1.2"
+lipgloss = "0.1.3"
 ```
 
 ## Colors
@@ -709,7 +709,7 @@ Prefer a single dependency that re-exports everything? Use `lipgloss-extras`:
 
 ```toml
 [dependencies]
-lipgloss-extras = { version = "0.1.2", features = ["full"] }
+lipgloss-extras = { version = "0.1.3", features = ["full"] }
 ```
 
 ## Bubbletea Integration

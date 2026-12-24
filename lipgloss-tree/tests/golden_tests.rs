@@ -1,9 +1,12 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use lipgloss::renderer::{set_color_profile, ColorProfileKind};
 use lipgloss_tree as tree;
 use lipgloss_tree::{new_string_data, root, Children, Filter, Tree};
+
+static COLOR_PROFILE_LOCK: Mutex<()> = Mutex::new(());
 
 // Helper macro for easier child creation
 macro_rules! child {
@@ -139,6 +142,7 @@ fn test_tree_nil() {
 
 #[test]
 fn test_tree_custom_enumerators_and_styles() {
+    let _guard = COLOR_PROFILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Use ANSI profile to match Go golden output
     set_color_profile(ColorProfileKind::ANSI);
 
@@ -270,6 +274,7 @@ fn test_filter_and_node_data_len() {
 // The following tests require other crates (lipgloss-list, lipgloss-table). Mirror now, enable when crates are ready.
 #[test]
 fn test_root_style() {
+    let _guard = COLOR_PROFILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     set_color_profile(ColorProfileKind::TrueColor);
     let tr = Tree::new()
         .root("Root")

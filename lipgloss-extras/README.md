@@ -14,10 +14,10 @@ Facade crate for the `lipgloss` Rust ecosystem.
 ```toml
 [dependencies]
 # Everything:
-lipgloss-extras = { version = "0.1.2", features = ["full"] }
+lipgloss-extras = { version = "0.1.3", features = ["full"] }
 
 # or cherry-pick:
-# lipgloss-extras = { version = "0.1.2", features = ["lists", "tables"] }
+# lipgloss-extras = { version = "0.1.3", features = ["lists", "tables"] }
 ```
 
 ```rust

@@ -5,6 +5,8 @@ in this repository share one version.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
 ### Changed
 - Removed unused `crossterm` dependency from `lipgloss` and aligned `examples/ssh-demo` to workspace `crossterm` `0.29`
 
