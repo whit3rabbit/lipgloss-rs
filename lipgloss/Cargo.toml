@@ -5,14 +5,12 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 description = "Style definitions for nice terminal layouts. The core of the lipgloss-rs library."
 
 [dependencies]
 # Inherit dependency versions from the workspace `[workspace.dependencies]` table.
-crossterm = { workspace = true }
 unicode-width = { workspace = true }
 palette = { workspace = true }
 strip-ansi-escapes = { workspace = true }

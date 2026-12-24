@@ -8,4 +8,4 @@ publish = false
 
 [dependencies]
 lipgloss = { workspace = true }
-crossterm = "0.27"
+crossterm = { workspace = true }

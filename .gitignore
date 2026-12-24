@@ -2,6 +2,7 @@
 # For library crates, Cargo.lock should not be committed
 target/
 Cargo.lock
+artifacts/
 
 # IDE files
 .vscode/

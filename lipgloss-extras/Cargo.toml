@@ -4,7 +4,6 @@ version.workspace = true
 edition = "2021"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords = ["tui", "cli", "terminal", "style", "layout"]
 categories = ["command-line-interface", "text-processing"]
 description = "Facade crate that re-exports lipgloss and optional list/tree/table crates behind features."

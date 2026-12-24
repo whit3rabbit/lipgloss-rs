@@ -102,6 +102,12 @@ pub struct Resizer {
     /// Whether column separators/borders are enabled between columns.
     pub border_column: bool,
 
+    /// Whether the left outer border is enabled.
+    pub border_left: bool,
+
+    /// Whether the right outer border is enabled.
+    pub border_right: bool,
+
     /// Vertical padding requirements for each cell, organized by [row][column].
     pub y_paddings: Vec<Vec<usize>>,
 }
@@ -172,6 +178,8 @@ impl Resizer {
             columns: Vec::new(),
             wrap: true,
             border_column: true,
+            border_left: true,
+            border_right: true,
             y_paddings: Vec::new(),
         };
 
@@ -199,7 +207,11 @@ impl Resizer {
                 let cell_content = row.get(col_idx).map(|s| s.as_str()).unwrap_or("");
                 let width = display_width(cell_content);
                 widths.push(width);
-                column.min = column.min.max(width);
+                column.min = if widths.len() == 1 {
+                    width
+                } else {
+                    column.min.min(width)
+                };
                 column.max = column.max.max(width);
             }
 
@@ -245,11 +257,16 @@ impl Resizer {
 
     /// Calculates total horizontal border width.
     pub fn total_horizontal_border(&self) -> usize {
-        if self.border_column && !self.columns.is_empty() {
-            self.columns.len() + 1 // One border between each column, plus edges
+        if self.columns.is_empty() {
+            return 0;
+        }
+        let outer = usize::from(self.border_left) + usize::from(self.border_right);
+        let inner = if self.border_column {
+            self.columns.len().saturating_sub(1)
         } else {
             0
-        }
+        };
+        outer + inner
     }
 
     /// Main method to get optimized column widths and row heights.
@@ -264,6 +281,9 @@ impl Resizer {
     /// Expands table width to fit the target by growing columns evenly.
     fn expand_table_width(&mut self) -> (Vec<usize>, Vec<usize>) {
         let mut col_widths = self.max_column_widths();
+        if col_widths.is_empty() {
+            return (col_widths, Vec::new());
+        }
 
         // Iteratively expand the shortest columns until we reach target width
         loop {
@@ -273,7 +293,7 @@ impl Resizer {
             }
 
             // Find the shortest non-fixed column
-            let mut shortest_idx = 0;
+            let mut shortest_idx: Option<usize> = None;
             let mut shortest_width = usize::MAX;
 
             for (j, &width) in col_widths.iter().enumerate() {
@@ -282,12 +302,15 @@ impl Resizer {
                 }
                 if width < shortest_width {
                     shortest_width = width;
-                    shortest_idx = j;
+                    shortest_idx = Some(j);
                 }
             }
 
-            // Expand the shortest column by 1
-            col_widths[shortest_idx] += 1;
+            // Stop if all columns are fixed-width.
+            let Some(idx) = shortest_idx else {
+                break;
+            };
+            col_widths[idx] += 1;
         }
 
         let row_heights = self.expand_row_heights(&col_widths);
@@ -365,7 +388,10 @@ impl Resizer {
                     continue; // Skip fixed-width columns
                 }
 
-                let median_width = self.columns[j].median + self.columns[j].x_padding;
+                // Sparse columns can have a zero median. Leave room for a wide
+                // glyph before falling back to shrinking the largest columns.
+                let column = &self.columns[j];
+                let median_width = column.median.max(column.max.min(2)) + column.x_padding;
                 if width > median_width {
                     let diff = width - median_width;
                     if diff > max_diff {
@@ -416,8 +442,8 @@ impl Resizer {
 
         for (i, row) in self.all_rows.iter().enumerate() {
             for (j, cell) in row.iter().enumerate() {
-                // Headers never wrap (always height 1)
-                if has_headers && i == 0 {
+                // Headers only stay single-line when wrapping is disabled.
+                if has_headers && i == 0 && !self.wrap {
                     continue;
                 }
 

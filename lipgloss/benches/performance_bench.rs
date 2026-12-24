@@ -3,11 +3,12 @@
 //! These benchmarks help verify that security improvements don't negatively
 //! impact performance and that optimizations provide expected benefits.
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
 use lipgloss::{
     utils::{style_ranges, Range},
     Style,
 };
+use std::hint::black_box;
 
 fn benchmark_style_comparison(c: &mut Criterion) {
     let style1 = Style::new()

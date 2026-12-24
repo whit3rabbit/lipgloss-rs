@@ -43,7 +43,6 @@ authors = ["whit3rabbit <whiterabbit@protonmail.com>"]
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/whit3rabbit/lipgloss-rs"
-homepage = "https://github.com/whit3rabbit/lipgloss-rs"
 keywords = ["tui", "cli", "terminal", "style", "layout"]
 categories = ["command-line-interface", "text-processing"]
 

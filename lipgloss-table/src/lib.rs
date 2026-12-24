@@ -110,6 +110,7 @@ pub mod util;
 use lipgloss::security::{safe_repeat, safe_str_repeat};
 use lipgloss::{Border, Style};
 use std::fmt;
+use std::sync::Arc;
 
 // Re-export the main types and functions
 pub use resizing::{Resizer, ResizerColumn};
@@ -484,7 +485,7 @@ pub type BoxedStyleFunc = Box<dyn Fn(i32, usize) -> Style + Send + Sync>;
 /// ```
 pub struct Table {
     style_func: StyleFunc,
-    boxed_style_func: Option<BoxedStyleFunc>,
+    boxed_style_func: Option<Arc<dyn Fn(i32, usize) -> Style + Send + Sync>>,
     border: Border,
 
     border_top: bool,
@@ -707,7 +708,7 @@ impl Table {
     where
         F: Fn(i32, usize) -> Style + Send + Sync + 'static,
     {
-        self.boxed_style_func = Some(Box::new(style));
+        self.boxed_style_func = Some(Arc::new(style));
         self
     }
 
@@ -993,7 +994,7 @@ impl Table {
 
         // Header row
         if has_headers {
-            total_height += 1;
+            total_height += self.heights.first().copied().unwrap_or(1);
 
             // Header separator
             if self.border_header {
@@ -1041,6 +1042,8 @@ impl Table {
         let mut resizer = Resizer::new(self.width, self.height, self.headers.clone(), rows);
         resizer.wrap = self.wrap;
         resizer.border_column = self.border_column;
+        resizer.border_left = self.border_left;
+        resizer.border_right = self.border_right;
         resizer.y_paddings = vec![vec![0; resizer.columns.len()]; resizer.all_rows.len()];
 
         // Calculate style-based padding for each cell
@@ -1110,10 +1113,9 @@ impl Table {
         self.heights = heights;
     }
 
-    fn construct_table(&self) -> String {
+    fn construct_table(&mut self) -> String {
         let mut result = String::new();
         let has_headers = !self.headers.is_empty();
-        let _data_rows = self.data.rows();
 
         if self.widths.is_empty() {
             return result;
@@ -1127,7 +1129,9 @@ impl Table {
 
         // Construct headers
         if has_headers {
-            result.push_str(&self.construct_headers());
+            let header = self.construct_headers();
+            self.heights[0] = header.lines().count();
+            result.push_str(&header);
             result.push('\n');
 
             // Header separator
@@ -1139,15 +1143,8 @@ impl Table {
 
         // Construct data rows
         let available_lines = if self.use_manual_height && self.height > 0 {
-            let used_lines = if self.border_top { 1 } else { 0 }
-                + if has_headers { 1 } else { 0 }
-                + if has_headers && self.border_header {
-                    1
-                } else {
-                    0
-                }
-                + if self.border_bottom { 1 } else { 0 };
-            (self.height as usize).saturating_sub(used_lines)
+            (self.height as usize)
+                .saturating_sub(result.lines().count() + usize::from(self.border_bottom))
         } else {
             usize::MAX
         };
@@ -1235,76 +1232,83 @@ impl Table {
         self.construct_row_content(&self.headers, HEADER_ROW)
     }
 
-    fn construct_rows(&self, available_lines: usize) -> String {
-        let mut result = String::new();
-        let mut lines_used = 0;
-        let data_rows = self.data.rows();
-
-        for i in self.offset..data_rows {
-            if lines_used >= available_lines {
-                // Add overflow indicator if we have more data
-                if i < data_rows {
-                    result.push_str(&self.construct_overflow_row());
-                }
+    fn construct_rows(&mut self, mut remaining: usize) -> String {
+        let mut result = Vec::new();
+        let count = self.data.rows();
+        let header = usize::from(!self.headers.is_empty());
+        for i in self.offset..count {
+            if remaining == 0 {
                 break;
             }
+            let data: Vec<_> = (0..self.data.columns())
+                .map(|j| self.data.at(i, j))
+                .collect();
+            let row = self.construct_row_content(&data, i as i32);
+            let height = row.lines().count();
+            self.heights[i + header] = height;
 
-            // Get row data
-            let mut row_data = Vec::new();
-            for j in 0..self.data.columns() {
-                row_data.push(self.data.at(i, j));
+            // Never split a wrapped row at the viewport edge.
+            if height > remaining || (height == remaining && i + 1 < count) {
+                result.push(self.construct_overflow_row());
+                break;
             }
-
-            result.push_str(&self.construct_row_content(&row_data, i as i32));
-            lines_used += self
-                .heights
-                .get(i + if !self.headers.is_empty() { 1 } else { 0 })
-                .unwrap_or(&1);
-
-            // Add row separator if needed
-            if self.border_row && i < data_rows - 1 && lines_used < available_lines {
-                result.push('\n');
-                result.push_str(&self.construct_row_separator());
-                lines_used += 1;
-            }
-
-            if i < data_rows - 1 {
-                result.push('\n');
+            result.push(row);
+            remaining -= height;
+            if self.border_row && i + 1 < count && remaining > 1 {
+                result.push(self.construct_row_separator());
+                remaining -= 1;
             }
         }
-
-        result
+        result.join("\n")
     }
 
     fn construct_row_content(&self, row_data: &[String], row_index: i32) -> String {
-        let mut cell_parts = Vec::new();
-
-        if self.border_left {
-            cell_parts.push(self.border.left.to_string());
-        }
-
-        for (j, cell_content) in row_data.iter().enumerate() {
-            if j >= self.widths.len() {
-                break;
+        // A newline belongs to one cell. Compose each physical line across
+        // all columns before moving to the next line of the tallest cell.
+        let left_border = self.border_style.render(self.border.left);
+        let right_border = self.border_style.render(self.border.right);
+        let cells: Vec<_> = self
+            .widths
+            .iter()
+            .enumerate()
+            .map(|(j, &width)| {
+                let style = self.get_cell_style(row_index, j);
+                let content = row_data.get(j).map_or("", String::as_str);
+                let rendered = self.style_cell_content(content, width, style.clone());
+                let blank = self
+                    .style_cell_content("", width, style)
+                    .split('\n')
+                    .next()
+                    .map_or_else(|| safe_repeat(' ', width), str::to_owned);
+                (rendered, blank)
+            })
+            .collect();
+        let mut columns: Vec<_> = cells
+            .iter()
+            .map(|(cell, _)| cell.split('\n').peekable())
+            .collect();
+        let mut row = String::new();
+        while columns.iter_mut().any(|parts| parts.peek().is_some()) {
+            if !row.is_empty() {
+                row.push('\n');
             }
-
-            let cell_width = self.widths[j];
-            let style = self.get_cell_style(row_index, j);
-
-            // Apply cell styling and fit to width
-            let styled_content = self.style_cell_content(cell_content, cell_width, style);
-            cell_parts.push(styled_content);
-
-            if self.border_column && j < row_data.len() - 1 {
-                cell_parts.push(self.border.left.to_string());
+            if self.border_left {
+                row.push_str(&left_border);
+            }
+            for (j, parts) in columns.iter_mut().enumerate() {
+                if j > 0 && self.border_column {
+                    row.push_str(&left_border);
+                }
+                match parts.next() {
+                    Some(part) => row.push_str(part),
+                    None => row.push_str(&cells[j].1),
+                }
+            }
+            if self.border_right {
+                row.push_str(&right_border);
             }
         }
-
-        if self.border_right {
-            cell_parts.push(self.border.right.to_string());
-        }
-
-        cell_parts.join("")
+        row
     }
 
     fn construct_row_separator(&self) -> String {
@@ -1331,141 +1335,100 @@ impl Table {
 
     fn construct_overflow_row(&self) -> String {
         let mut cell_parts = Vec::new();
+        let left_border = self.border_style.render(self.border.left);
+        let right_border = self.border_style.render(self.border.right);
 
         if self.border_left {
-            cell_parts.push(self.border.left.to_string());
+            cell_parts.push(left_border.clone());
         }
 
         for (i, &width) in self.widths.iter().enumerate() {
-            let ellipsis = "…".to_string();
-            let padding = safe_repeat(' ', width.saturating_sub(ellipsis.len()));
+            let ellipsis = if width == 0 { "" } else { "…" };
+            let padding = safe_repeat(' ', width.saturating_sub(1));
             cell_parts.push(format!("{}{}", ellipsis, padding));
 
             if self.border_column && i < self.widths.len() - 1 {
-                cell_parts.push(self.border.left.to_string());
+                cell_parts.push(left_border.clone());
             }
         }
 
         if self.border_right {
-            cell_parts.push(self.border.right.to_string());
+            cell_parts.push(right_border);
         }
 
         cell_parts.join("")
     }
 
     fn style_cell_content(&self, content: &str, width: usize, style: Style) -> String {
-        // Handle content wrapping if needed
-        let fitted_content = if self.wrap {
-            self.wrap_cell_content(content, width)
+        let outer = width.saturating_sub(style.get_horizontal_margins().max(0) as usize);
+        if outer == 0 {
+            return safe_repeat(' ', width);
+        }
+        // In a very narrow column, keep space for text before adding padding.
+        let style = if outer < style.get_horizontal_padding().max(0) as usize + 2 {
+            style.padding_left(0).padding_right(0)
         } else {
-            self.truncate_cell_content(content, width)
+            style
         };
-
-        // Apply the lipgloss style to the content
-        // The style should handle its own width constraints, so we apply it directly
-        style.width(width as i32).render(&fitted_content)
+        let inner = outer.saturating_sub(style.get_horizontal_padding().max(0) as usize);
+        // Style::render already wraps after subtracting horizontal padding.
+        let style = style.width(outer as i32);
+        if self.wrap {
+            let rendered = style.render(content);
+            if rendered
+                .split('\n')
+                .all(|line| lipgloss::width(line) <= width)
+            {
+                return rendered;
+            }
+            // Clamp any line that still exceeds `width` (e.g. a 2-cell glyph in a 1-cell column).
+            return rendered
+                .split('\n')
+                .map(|line| clamp_rendered_line(line, width))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        let fitted = content
+            .split('\n')
+            .map(|line| clamp_visible_line(line, inner))
+            .collect::<Vec<_>>()
+            .join("\n");
+        style.render(&fitted)
     }
+}
 
-    fn truncate_cell_content(&self, content: &str, width: usize) -> String {
-        let content_width = lipgloss::width(content);
-
-        if content_width > width {
-            // Truncate with ellipsis, handling ANSI sequences properly
-            if width == 0 {
-                return String::new();
-            } else if width == 1 {
-                return "…".to_string();
-            }
-
-            // For ANSI-aware truncation, we need to be more careful
-            // For now, use a simple approach that may not be perfect with ANSI sequences
-            let chars: Vec<char> = content.chars().collect();
-            let mut result = String::new();
-            let mut current_width = 0;
-
-            for ch in chars {
-                let char_str = ch.to_string();
-                let char_width = lipgloss::width(&char_str);
-
-                if current_width + char_width + 1 > width {
-                    // +1 for ellipsis
-                    break;
-                }
-
-                result.push(ch);
-                current_width += char_width;
-            }
-
-            result.push('…');
-            result
-        } else {
-            content.to_string()
-        }
+fn clamp_visible_line(line: &str, inner: usize) -> String {
+    if inner == 0 {
+        return String::new();
     }
-
-    fn wrap_cell_content(&self, content: &str, width: usize) -> String {
-        if width == 0 {
-            return String::new();
-        }
-
-        let mut wrapped_lines = Vec::new();
-
-        // Handle existing line breaks
-        for line in content.lines() {
-            if line.is_empty() {
-                wrapped_lines.push(String::new());
-                continue;
-            }
-
-            // Use lipgloss width which handles ANSI sequences
-            let line_width = lipgloss::width(line);
-            if line_width <= width {
-                wrapped_lines.push(line.to_string());
-            } else {
-                // Need to wrap this line - use ANSI-aware wrapping
-                wrapped_lines.extend(self.wrap_line_ansi_aware(line, width));
-            }
-        }
-
-        wrapped_lines.join("\n")
+    if lipgloss::width(line) <= inner {
+        return line.to_owned();
     }
-
-    fn wrap_line_ansi_aware(&self, line: &str, width: usize) -> Vec<String> {
-        // For now, use a simple word-based wrapping that preserves ANSI sequences
-        // This could be enhanced to use lipgloss's word wrapping utilities if available
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let mut lines = Vec::new();
-        let mut current_line = String::new();
-        let mut current_width = 0;
-
-        for word in words {
-            let word_width = lipgloss::width(word);
-
-            // If adding this word would exceed width, start a new line
-            if !current_line.is_empty() && current_width + 1 + word_width > width {
-                lines.push(current_line);
-                current_line = word.to_string();
-                current_width = word_width;
-            } else if current_line.is_empty() {
-                current_line = word.to_string();
-                current_width = word_width;
-            } else {
-                current_line.push(' ');
-                current_line.push_str(word);
-                current_width += 1 + word_width;
-            }
-        }
-
-        if !current_line.is_empty() {
-            lines.push(current_line);
-        }
-
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
-
-        lines
+    let mut prefix = Style::truncate_visible_line(line, inner - 1);
+    if prefix.contains('\x1b') {
+        prefix.push_str("\x1b[0m");
     }
+    prefix.push('…');
+    prefix
+}
+
+fn clamp_rendered_line(line: &str, width: usize) -> String {
+    if lipgloss::width(line) <= width {
+        return line.to_owned();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut prefix = Style::truncate_visible_line(line, width.saturating_sub(1));
+    if prefix.contains('\x1b') {
+        prefix.push_str("\x1b[0m");
+    }
+    prefix.push('…');
+    let rem = width.saturating_sub(lipgloss::width(&prefix));
+    if rem > 0 {
+        prefix.push_str(&safe_repeat(' ', rem));
+    }
+    prefix
 }
 
 impl fmt::Display for Table {
@@ -1473,7 +1436,7 @@ impl fmt::Display for Table {
         // Need to create a mutable copy for rendering since fmt doesn't allow mutable self
         let mut table_copy = Table {
             style_func: self.style_func,
-            boxed_style_func: None, // Cannot clone boxed closures easily
+            boxed_style_func: self.boxed_style_func.clone(),
             border: self.border,
             border_top: self.border_top,
             border_bottom: self.border_bottom,
