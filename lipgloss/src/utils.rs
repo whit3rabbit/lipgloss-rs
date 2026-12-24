@@ -322,32 +322,6 @@ pub fn get_lines_visible(s: &str) -> (Vec<String>, usize) {
     (lines, maxw)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_strip_ansi_and_visible_width() {
-        let colored = "\x1b[31mHello\x1b[0m"; // red "Hello"
-        assert_eq!(strip_ansi(colored), "Hello");
-        assert_eq!(width_visible(colored), 5);
-
-        // CJK wide rune still counts as width 2 after stripping (no ANSI here)
-        let s = "中";
-        assert_eq!(width_visible(s), 2);
-    }
-
-    #[test]
-    fn test_get_lines_visible() {
-        let s = "\x1b[34mBlue\x1b[0m\n\x1b[31mRed\x1b[0m";
-        let (lines, maxw) = get_lines_visible(s);
-        assert_eq!(lines, vec!["Blue", "Red"]);
-        assert_eq!(maxw, 4);
-        // height counting remains separate behavior
-        assert_eq!(height(s), 2);
-    }
-}
-
 /// Returns the number of lines in a string.
 ///
 /// This function counts lines by counting newline characters and adding 1,
@@ -1035,5 +1009,31 @@ pub fn which_sides_color<C: TerminalColor + Clone>(values: &[C]) -> (C, C, C, C,
                 false,
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_strip_ansi_and_visible_width() {
+        let colored = "\x1b[31mHello\x1b[0m"; // red "Hello"
+        assert_eq!(strip_ansi(colored), "Hello");
+        assert_eq!(width_visible(colored), 5);
+
+        // CJK wide rune still counts as width 2 after stripping (no ANSI here)
+        let s = "中";
+        assert_eq!(width_visible(s), 2);
+    }
+
+    #[test]
+    fn test_get_lines_visible() {
+        let s = "\x1b[34mBlue\x1b[0m\n\x1b[31mRed\x1b[0m";
+        let (lines, maxw) = get_lines_visible(s);
+        assert_eq!(lines, vec!["Blue", "Red"]);
+        assert_eq!(maxw, 4);
+        // height counting remains separate behavior
+        assert_eq!(height(s), 2);
     }
 }

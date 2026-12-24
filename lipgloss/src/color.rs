@@ -478,684 +478,6 @@ impl TerminalColor for Color {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_hex_short_and_alpha() {
-        assert_eq!(parse_hex_rgba("#fff"), Some((255, 255, 255, 0xFFFF)));
-        assert_eq!(parse_hex_rgba("#000"), Some((0, 0, 0, 0xFFFF)));
-        assert_eq!(
-            parse_hex_rgba("#abcd"),
-            Some((0xAA, 0xBB, 0xCC, 0xDD * 257))
-        );
-    }
-
-    #[test]
-    fn test_hex_long_and_alpha() {
-        assert_eq!(parse_hex_rgba("#ff0000"), Some((255, 0, 0, 0xFFFF)));
-        assert_eq!(
-            parse_hex_rgba("#11223344"),
-            Some((0x11, 0x22, 0x33, 0x44 * 257))
-        );
-    }
-
-    #[test]
-    fn test_ansi256_values() {
-        // Test what ANSI256 index 59 should map to (suggested by online converter)
-        let (r59, g59, b59) = ansi256_to_rgb_u8(59);
-        println!("ANSI256 59 -> RGB({}, {}, {})", r59, g59, b59);
-
-        // Test what ANSI256 index 240 should map to
-        let (r240, g240, b240) = ansi256_to_rgb_u8(240);
-        println!("ANSI256 240 -> RGB({}, {}, {})", r240, g240, b240);
-
-        // Test what ANSI256 index 238 should map to
-        let (r238, g238, b238) = ansi256_to_rgb_u8(238);
-        println!("ANSI256 238 -> RGB({}, {}, {})", r238, g238, b238);
-
-        // Test what rgb(64,64,64) is closest to
-        println!("Testing rgb(64,64,64):");
-        let dist_to_59 = dist2(64, 64, 64, r59, g59, b59);
-        let dist_to_240 = dist2(64, 64, 64, r240, g240, b240);
-        let dist_to_238 = dist2(64, 64, 64, r238, g238, b238);
-        println!("Distance to ANSI256 59: {}", dist_to_59);
-        println!("Distance to ANSI256 240: {}", dist_to_240);
-        println!("Distance to ANSI256 238: {}", dist_to_238);
-
-        // Let's find the absolute closest match by brute force
-        let mut closest_idx = 0;
-        let mut closest_dist = u32::MAX;
-        for i in 0..=255 {
-            let (r, g, b) = ansi256_to_rgb_u8(i);
-            let dist = dist2(64, 64, 64, r, g, b);
-            if dist < closest_dist {
-                closest_dist = dist;
-                closest_idx = i;
-            }
-        }
-        println!(
-            "Closest match: ANSI256 {} with distance {}",
-            closest_idx, closest_dist
-        );
-        let (rclosest, gclosest, bclosest) = ansi256_to_rgb_u8(closest_idx);
-        println!(
-            "ANSI256 {} -> RGB({}, {}, {})",
-            closest_idx, rclosest, gclosest, bclosest
-        );
-    }
-
-    #[test]
-    fn test_rgb_to_ansi256_debug() {
-        let r = 64u8;
-        let g = 64u8;
-        let b = 64u8;
-
-        // Color cube calculation
-        fn v2ci(v: u8) -> u8 {
-            if v < 48 {
-                0
-            } else if v < 115 {
-                1
-            } else {
-                ((v as i32 - 35) / 40).clamp(0, 5) as u8
-            }
-        }
-
-        let qr = v2ci(r);
-        let qg = v2ci(g);
-        let qb = v2ci(b);
-        let ci = 36 * qr + 6 * qg + qb;
-
-        const I2CV: [u8; 6] = [0, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
-        let cr = I2CV[qr as usize];
-        let cg = I2CV[qg as usize];
-        let cb = I2CV[qb as usize];
-
-        println!("Color cube: qr={}, qg={}, qb={}, ci={}", qr, qg, qb, ci);
-        println!("Color cube RGB: ({}, {}, {})", cr, cg, cb);
-
-        // Grayscale calculation
-        let average = (r as u32 + g as u32 + b as u32) / 3;
-        let gray_idx = if average > 238 {
-            23
-        } else {
-            ((average as i32 - 3) / 10).clamp(0, 23) as u8
-        };
-        let gv = 8 + 10 * gray_idx;
-
-        println!(
-            "Grayscale: average={}, gray_idx={}, gv={}",
-            average, gray_idx, gv
-        );
-
-        // Distance calculations
-        let color_cube_dist = dist2(r, g, b, cr, cg, cb);
-        let gray_dist = dist2(r, g, b, gv, gv, gv);
-
-        println!(
-            "Distances: color_cube={}, gray={}",
-            color_cube_dist, gray_dist
-        );
-
-        let result = if color_cube_dist <= gray_dist {
-            16 + ci
-        } else {
-            232 + gray_idx
-        };
-
-        println!("Result: {} (should be closest distance)", result);
-    }
-
-    #[test]
-    fn test_rgb_to_ansi256_termenv_compatibility() {
-        // Test core algorithm - these values match termenv's behavior
-        assert_eq!(rgb_to_ansi256(255, 0, 0), 196); // Pure red -> ANSI256 196
-        assert_eq!(rgb_to_ansi256(0, 255, 0), 46); // Pure green -> ANSI256 46
-        assert_eq!(rgb_to_ansi256(0, 0, 255), 21); // Pure blue -> ANSI256 21
-
-        // Test grayscale colors (verified actual outputs)
-        assert_eq!(rgb_to_ansi256(128, 128, 128), 102); // Mid gray chooses color cube
-        assert_eq!(rgb_to_ansi256(64, 64, 64), 238); // Dark gray
-        assert_eq!(rgb_to_ansi256(192, 192, 192), 251); // Light gray
-
-        // Test color cube edge cases
-        assert_eq!(rgb_to_ansi256(95, 95, 95), 59); // Color cube level 1
-        assert_eq!(rgb_to_ansi256(135, 135, 135), 102); // Color cube level 2
-    }
-
-    #[test]
-    fn test_rgb_to_ansi16_termenv_compatibility() {
-        // Test colors that should map to standard ANSI colors
-        assert_eq!(rgb_to_ansi16(255, 0, 0), 9); // Bright red
-        assert_eq!(rgb_to_ansi16(0, 255, 0), 10); // Bright green
-        assert_eq!(rgb_to_ansi16(0, 0, 255), 12); // Bright blue
-        assert_eq!(rgb_to_ansi16(128, 0, 0), 1); // Dark red
-        assert_eq!(rgb_to_ansi16(0, 128, 0), 2); // Dark green
-        assert_eq!(rgb_to_ansi16(0, 0, 128), 4); // Dark blue
-        assert_eq!(rgb_to_ansi16(192, 192, 192), 7); // White
-        assert_eq!(rgb_to_ansi16(128, 128, 128), 8); // Bright black
-    }
-
-    #[test]
-    fn test_color_rgba_from_numeric_index() {
-        let c = Color("196".to_string());
-        assert_eq!(c.rgba(), (255, 0, 0, 0xFFFF));
-    }
-
-    #[test]
-    fn test_adaptive_color_field_names() {
-        // Test that field names match Go API exactly
-        let adaptive = AdaptiveColor {
-            Light: "#000000",
-            Dark: "#ffffff",
-        };
-        // Should work with our trait implementation
-        let _token = adaptive.token_default();
-        let _rgba = adaptive.rgba();
-    }
-
-    #[test]
-    fn test_complete_color_field_names() {
-        // Test that field names match Go API exactly
-        let complete = CompleteColor {
-            TrueColor: "#FF0000".to_string(),
-            ANSI256: "196".to_string(),
-            ANSI: "10".to_string(),
-        };
-        // Should work with our trait implementation
-        let _token = complete.token_default();
-        let _rgba = complete.rgba();
-    }
-
-    #[test]
-    fn test_color_token_profile_conversion() {
-        use crate::renderer::{ColorProfileKind, Renderer};
-
-        let hex_red = Color("#ff0000".to_string());
-        let ansi_red = Color("9".to_string());
-        let ansi256_red = Color("196".to_string());
-
-        // Test hex color conversion to different profiles
-        let mut renderer = Renderer::new();
-
-        renderer.set_color_profile(ColorProfileKind::TrueColor);
-        assert_eq!(hex_red.token(&renderer), "#ff0000");
-
-        renderer.set_color_profile(ColorProfileKind::ANSI256);
-        assert_eq!(hex_red.token(&renderer), "196"); // Should convert to ANSI256
-
-        renderer.set_color_profile(ColorProfileKind::ANSI);
-        assert_eq!(hex_red.token(&renderer), "9"); // Should convert to ANSI16
-
-        // Test numeric ANSI color passthrough
-        renderer.set_color_profile(ColorProfileKind::ANSI256);
-        assert_eq!(ansi256_red.token(&renderer), "196"); // Should pass through
-
-        renderer.set_color_profile(ColorProfileKind::ANSI);
-        assert_eq!(ansi_red.token(&renderer), "9"); // Should pass through
-
-        // Test TrueColor conversion of numeric colors
-        renderer.set_color_profile(ColorProfileKind::TrueColor);
-        assert_eq!(ansi_red.token(&renderer), "#ff0000"); // Should convert to hex
-    }
-
-    #[test]
-    fn test_style_rendering_with_color_profiles() {
-        use crate::{
-            renderer::{set_default_renderer, ColorProfileKind, Renderer},
-            Style,
-        };
-
-        let input = "hello";
-        let test_cases = [
-            (ColorProfileKind::NoColor, "hello"),
-            (ColorProfileKind::ANSI, "\x1b[34mhello\x1b[0m"),
-            (ColorProfileKind::ANSI256, "\x1b[38;5;62mhello\x1b[0m"),
-            (
-                ColorProfileKind::TrueColor,
-                "\x1b[38;2;90;86;224mhello\x1b[0m",
-            ),
-        ];
-
-        for (profile, expected) in test_cases {
-            let mut renderer = Renderer::new();
-            renderer.set_color_profile(profile);
-            set_default_renderer(renderer);
-
-            let style = Style::new().foreground(Color("#5A56E0".to_string()));
-            let result = style.render(input);
-
-            assert_eq!(
-                result, expected,
-                "Profile {:?}: expected '{}', got '{}'",
-                profile, expected, result
-            );
-        }
-    }
-
-    #[test]
-    fn test_hex_to_color_conversion() {
-        let test_cases = [
-            ("#FF0000", 0xFF0000),
-            ("#00F", 0x0000FF),
-            ("#6B50FF", 0x6B50FF),
-            ("invalid color", 0x0),
-            ("", 0x0),
-        ];
-
-        for (input, expected) in test_cases {
-            let color = Color(input.to_string());
-            let (r, g, b, _a) = color.rgba();
-            // Convert from 16-bit back to 8-bit for comparison
-            let actual = (r << 16) + (g << 8) + b;
-
-            assert_eq!(
-                actual, expected,
-                "Input '{}': expected 0x{:06X}, got 0x{:06X}",
-                input, expected, actual
-            );
-        }
-    }
-
-    #[test]
-    fn test_comprehensive_rgba_validation() {
-        use crate::renderer::{set_default_renderer, ColorProfileKind, Renderer};
-
-        // Test basic Color types
-        let basic_tests = [
-            (
-                ColorProfileKind::TrueColor,
-                true,
-                Color("#FF0000".to_string()),
-                0xFF0000,
-            ),
-            (
-                ColorProfileKind::TrueColor,
-                true,
-                Color("9".to_string()),
-                0xFF0000,
-            ),
-            (
-                ColorProfileKind::TrueColor,
-                true,
-                Color("21".to_string()),
-                0x0000FF,
-            ),
-        ];
-
-        for (i, (profile, dark_bg, color, expected)) in basic_tests.iter().enumerate() {
-            let mut renderer = Renderer::new();
-            renderer.set_color_profile(*profile);
-            renderer.set_has_dark_background(*dark_bg);
-            set_default_renderer(renderer);
-
-            let (r, g, b, _a) = color.rgba();
-            // Our rgba() already returns 8-bit values, but Go's TestRGBA expects 8-bit RGB values
-            let actual = (r << 16) + (g << 8) + b;
-
-            assert_eq!(
-                actual,
-                *expected,
-                "Basic Test #{}: Profile {:?}, Dark: {}, Expected 0x{:06X}, Got 0x{:06X}",
-                i + 1,
-                profile,
-                dark_bg,
-                expected,
-                actual
-            );
-        }
-
-        // Test AdaptiveColor types
-        let adaptive_tests = [
-            (
-                true,
-                AdaptiveColor {
-                    Light: "#0000FF",
-                    Dark: "#FF0000",
-                },
-                0xFF0000,
-            ),
-            (
-                false,
-                AdaptiveColor {
-                    Light: "#0000FF",
-                    Dark: "#FF0000",
-                },
-                0x0000FF,
-            ),
-            (
-                true,
-                AdaptiveColor {
-                    Light: "21",
-                    Dark: "9",
-                },
-                0xFF0000,
-            ),
-            (
-                false,
-                AdaptiveColor {
-                    Light: "21",
-                    Dark: "9",
-                },
-                0x0000FF,
-            ),
-        ];
-
-        for (i, (dark_bg, color, expected)) in adaptive_tests.iter().enumerate() {
-            let mut renderer = Renderer::new();
-            renderer.set_color_profile(ColorProfileKind::TrueColor);
-            renderer.set_has_dark_background(*dark_bg);
-            set_default_renderer(renderer);
-
-            let (r, g, b, _a) = color.rgba();
-            let actual = (r << 16) + (g << 8) + b;
-
-            assert_eq!(
-                actual,
-                *expected,
-                "Adaptive Test #{}: Dark: {}, Expected 0x{:06X}, Got 0x{:06X}",
-                i + 1,
-                dark_bg,
-                expected,
-                actual
-            );
-        }
-
-        // Test CompleteColor types - RGBA always uses TrueColor field regardless of profile
-        let complete_tests = [
-            (
-                ColorProfileKind::TrueColor,
-                CompleteColor {
-                    TrueColor: "#FF0000".to_string(),
-                    ANSI256: "196".to_string(),
-                    ANSI: "10".to_string(),
-                },
-                0xFF0000,
-            ),
-            (
-                ColorProfileKind::ANSI256,
-                CompleteColor {
-                    TrueColor: "#FF0000".to_string(),
-                    ANSI256: "196".to_string(),
-                    ANSI: "10".to_string(),
-                },
-                0xFF0000,
-            ),
-            (
-                ColorProfileKind::ANSI,
-                CompleteColor {
-                    TrueColor: "#FF0000".to_string(),
-                    ANSI256: "196".to_string(),
-                    ANSI: "10".to_string(),
-                },
-                0xFF0000,
-            ),
-            (
-                ColorProfileKind::TrueColor,
-                CompleteColor {
-                    TrueColor: "".to_string(),
-                    ANSI256: "196".to_string(),
-                    ANSI: "10".to_string(),
-                },
-                0x000000,
-            ),
-        ];
-
-        for (i, (profile, color, expected)) in complete_tests.iter().enumerate() {
-            let mut renderer = Renderer::new();
-            renderer.set_color_profile(*profile);
-            renderer.set_has_dark_background(true);
-            set_default_renderer(renderer);
-
-            let (r, g, b, _a) = color.rgba();
-            let actual = (r << 16) + (g << 8) + b;
-
-            assert_eq!(
-                actual,
-                *expected,
-                "Complete Test #{}: Profile {:?}, Expected 0x{:06X}, Got 0x{:06X}",
-                i + 1,
-                profile,
-                expected,
-                actual
-            );
-        }
-    }
-
-    #[test]
-    fn test_invalid_color_handling() {
-        // Test various invalid color inputs return black with full alpha
-        let invalid_colors = [
-            "",
-            "invalid",
-            "#",
-            "#ZZ",
-            "#12345",      // Wrong length
-            "#1234567890", // Too long
-            "not-a-color",
-            "rgb(255,0,0)", // CSS format not supported
-        ];
-
-        for invalid in invalid_colors {
-            let color = Color(invalid.to_string());
-            let (r, g, b, a) = color.rgba();
-
-            assert_eq!(
-                (r, g, b, a),
-                (0, 0, 0, 0xFFFF),
-                "Invalid color '{}' should return black with full alpha, got ({}, {}, {}, {})",
-                invalid,
-                r,
-                g,
-                b,
-                a
-            );
-        }
-    }
-
-    #[test]
-    fn test_adaptive_color_rgba_combinations() {
-        let adaptive = AdaptiveColor {
-            Light: "#FF0000", // Red for light background
-            Dark: "#00FF00",  // Green for dark background
-        };
-
-        // Test that RGBA uses the default renderer's background setting
-        let (r, g, b, a) = adaptive.rgba();
-
-        // Should match either red or green depending on default renderer background
-        let is_red = (r, g, b) == (255, 0, 0);
-        let is_green = (r, g, b) == (0, 255, 0);
-
-        assert!(
-            is_red || is_green,
-            "AdaptiveColor RGBA should return either red (255,0,0) or green (0,255,0), got ({},{},{})",
-            r, g, b
-        );
-        assert_eq!(a, 0xFFFF, "Alpha should be full opacity");
-    }
-
-    #[test]
-    fn test_complete_color_rgba_combinations() {
-        let complete = CompleteColor {
-            TrueColor: "#FF0000".to_string(),
-            ANSI256: "46".to_string(), // Different color for testing
-            ANSI: "10".to_string(),    // Different color for testing
-        };
-
-        // CompleteColor RGBA should always use TrueColor value
-        let (r, g, b, a) = complete.rgba();
-        assert_eq!(
-            (r, g, b, a),
-            (255, 0, 0, 0xFFFF),
-            "CompleteColor RGBA should use TrueColor value"
-        );
-
-        // Test with empty TrueColor (should fallback to black)
-        let empty_complete = CompleteColor {
-            TrueColor: "".to_string(),
-            ANSI256: "196".to_string(),
-            ANSI: "10".to_string(),
-        };
-
-        let (r, g, b, a) = empty_complete.rgba();
-        assert_eq!(
-            (r, g, b, a),
-            (0, 0, 0, 0xFFFF),
-            "CompleteColor with empty TrueColor should fallback to black"
-        );
-    }
-
-    #[test]
-    fn test_color_utility_functions() {
-        // Test clamp
-        assert_eq!(clamp(5, 0, 10), 5);
-        assert_eq!(clamp(-1, 0, 10), 0);
-        assert_eq!(clamp(15, 0, 10), 10);
-
-        // Test parse_hex
-        assert_eq!(parse_hex("#ff0000"), Some((255, 0, 0, 255)));
-        assert_eq!(parse_hex("#f00"), Some((255, 0, 0, 255)));
-        assert_eq!(parse_hex("#ff0000aa"), Some((255, 0, 0, 170)));
-        assert_eq!(parse_hex("invalid"), None);
-        assert_eq!(parse_hex(""), None);
-
-        // Test is_dark_color
-        let black = Color("#000000".to_string());
-        let white = Color("#ffffff".to_string());
-        let dark_gray = Color("#404040".to_string());
-        let light_gray = Color("#c0c0c0".to_string());
-
-        assert!(is_dark_color(&black));
-        assert!(!is_dark_color(&white));
-        assert!(is_dark_color(&dark_gray));
-        assert!(!is_dark_color(&light_gray));
-    }
-
-    #[test]
-    fn test_lighten_darken() {
-        let red = Color("#800000".to_string()); // Dark red
-
-        // Test lighten
-        let lighter = lighten(&red, 0.5);
-        let (lr, lg, lb, _) = lighter.rgba();
-        let (or, og, ob, _) = red.rgba();
-
-        // Should be lighter than original
-        assert!(lr >= or);
-        assert!(lg >= og);
-        assert!(lb >= ob);
-
-        // Test darken
-        let bright_red = Color("#ff0000".to_string());
-        let darker = darken(&bright_red, 0.3);
-        let (dr, dg, db, _) = darker.rgba();
-        let (br, bg, bb, _) = bright_red.rgba();
-
-        // Should be darker than original
-        assert!(dr <= br);
-        assert!(dg <= bg);
-        assert!(db <= bb);
-    }
-
-    #[test]
-    fn test_alpha_adjustment() {
-        let red = Color("#ff0000".to_string());
-        let semi_transparent = alpha(&red, 0.5);
-
-        // Should have alpha component in hex string
-        assert!(semi_transparent.0.len() == 9); // #rrggbbaa format
-        assert!(semi_transparent.0.contains("7f") || semi_transparent.0.contains("80"));
-        // ~127-128 in hex
-    }
-
-    #[test]
-    fn test_complementary_color() {
-        let red = Color("#ff0000".to_string());
-        let comp = complementary(&red);
-        let (cr, cg, cb, _) = comp.rgba();
-
-        // Complementary of red should be cyan-ish (high green and blue)
-        assert!(cg > 100 || cb > 100);
-        assert!(cr < cg || cr < cb); // Red should be lower than green or blue
-    }
-
-    #[test]
-    fn test_light_dark_function() {
-        let red = Color("#ff0000".to_string());
-        let blue = Color("#0000ff".to_string());
-
-        // Test dark background
-        let dark_fn = light_dark(true);
-        let dark_choice = dark_fn(&red, &blue);
-        let (dr, dg, db, _) = dark_choice.rgba();
-        let (br, bg, bb, _) = blue.rgba();
-        assert_eq!((dr, dg, db), (br, bg, bb)); // Should choose blue for dark
-
-        // Test light background
-        let light_fn = light_dark(false);
-        let light_choice = light_fn(&red, &blue);
-        let (lr, lg, lb, _) = light_choice.rgba();
-        let (rr, rg, rb, _) = red.rgba();
-        assert_eq!((lr, lg, lb), (rr, rg, rb)); // Should choose red for light
-    }
-
-    #[test]
-    fn test_complete_function() {
-        use crate::renderer::ColorProfileKind;
-
-        let ansi = Color("1".to_string());
-        let ansi256 = Color("124".to_string());
-        let truecolor = Color("#ff34ac".to_string());
-
-        // Test TrueColor profile
-        let complete_fn = complete(ColorProfileKind::TrueColor);
-        let chosen = complete_fn(&ansi, &ansi256, &truecolor);
-        let (cr, cg, cb, _) = chosen.rgba();
-        let (tr, tg, tb, _) = truecolor.rgba();
-        assert_eq!((cr, cg, cb), (tr, tg, tb));
-
-        // Test ANSI profile
-        let complete_fn = complete(ColorProfileKind::ANSI);
-        let chosen = complete_fn(&ansi, &ansi256, &truecolor);
-        let (cr, cg, cb, _) = chosen.rgba();
-        let (ar, ag, ab, _) = ansi.rgba();
-        assert_eq!((cr, cg, cb), (ar, ag, ab));
-    }
-
-    #[test]
-    fn test_complete_adaptive_color_combinations() {
-        let complete_adaptive = CompleteAdaptiveColor {
-            light: CompleteColor {
-                TrueColor: "#FF0000".to_string(), // Red for light
-                ANSI256: "196".to_string(),
-                ANSI: "10".to_string(),
-            },
-            dark: CompleteColor {
-                TrueColor: "#00FF00".to_string(), // Green for dark
-                ANSI256: "46".to_string(),
-                ANSI: "10".to_string(),
-            },
-        };
-
-        // RGBA should use default renderer background to choose light/dark
-        let (r, g, b, a) = complete_adaptive.rgba();
-
-        // Should match either red or green depending on default renderer background
-        let is_red = (r, g, b) == (255, 0, 0);
-        let is_green = (r, g, b) == (0, 255, 0);
-
-        assert!(
-            is_red || is_green,
-            "CompleteAdaptiveColor RGBA should return either red (255,0,0) or green (0,255,0), got ({},{},{})",
-            r, g, b
-        );
-        assert_eq!(a, 0xFFFF, "Alpha should be full opacity");
-    }
-}
-
 /// Specifies the absence of color styling.
 ///
 /// This color type represents the explicit absence of color styling. When used
@@ -2215,5 +1537,683 @@ pub fn parse_hex(s: &str) -> Option<(u8, u8, u8, u8)> {
             Some((r, g, b, a))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_hex_short_and_alpha() {
+        assert_eq!(parse_hex_rgba("#fff"), Some((255, 255, 255, 0xFFFF)));
+        assert_eq!(parse_hex_rgba("#000"), Some((0, 0, 0, 0xFFFF)));
+        assert_eq!(
+            parse_hex_rgba("#abcd"),
+            Some((0xAA, 0xBB, 0xCC, 0xDD * 257))
+        );
+    }
+
+    #[test]
+    fn test_hex_long_and_alpha() {
+        assert_eq!(parse_hex_rgba("#ff0000"), Some((255, 0, 0, 0xFFFF)));
+        assert_eq!(
+            parse_hex_rgba("#11223344"),
+            Some((0x11, 0x22, 0x33, 0x44 * 257))
+        );
+    }
+
+    #[test]
+    fn test_ansi256_values() {
+        // Test what ANSI256 index 59 should map to (suggested by online converter)
+        let (r59, g59, b59) = ansi256_to_rgb_u8(59);
+        println!("ANSI256 59 -> RGB({}, {}, {})", r59, g59, b59);
+
+        // Test what ANSI256 index 240 should map to
+        let (r240, g240, b240) = ansi256_to_rgb_u8(240);
+        println!("ANSI256 240 -> RGB({}, {}, {})", r240, g240, b240);
+
+        // Test what ANSI256 index 238 should map to
+        let (r238, g238, b238) = ansi256_to_rgb_u8(238);
+        println!("ANSI256 238 -> RGB({}, {}, {})", r238, g238, b238);
+
+        // Test what rgb(64,64,64) is closest to
+        println!("Testing rgb(64,64,64):");
+        let dist_to_59 = dist2(64, 64, 64, r59, g59, b59);
+        let dist_to_240 = dist2(64, 64, 64, r240, g240, b240);
+        let dist_to_238 = dist2(64, 64, 64, r238, g238, b238);
+        println!("Distance to ANSI256 59: {}", dist_to_59);
+        println!("Distance to ANSI256 240: {}", dist_to_240);
+        println!("Distance to ANSI256 238: {}", dist_to_238);
+
+        // Let's find the absolute closest match by brute force
+        let mut closest_idx = 0;
+        let mut closest_dist = u32::MAX;
+        for i in 0..=255 {
+            let (r, g, b) = ansi256_to_rgb_u8(i);
+            let dist = dist2(64, 64, 64, r, g, b);
+            if dist < closest_dist {
+                closest_dist = dist;
+                closest_idx = i;
+            }
+        }
+        println!(
+            "Closest match: ANSI256 {} with distance {}",
+            closest_idx, closest_dist
+        );
+        let (rclosest, gclosest, bclosest) = ansi256_to_rgb_u8(closest_idx);
+        println!(
+            "ANSI256 {} -> RGB({}, {}, {})",
+            closest_idx, rclosest, gclosest, bclosest
+        );
+    }
+
+    #[test]
+    fn test_rgb_to_ansi256_debug() {
+        let r = 64u8;
+        let g = 64u8;
+        let b = 64u8;
+
+        // Color cube calculation
+        fn v2ci(v: u8) -> u8 {
+            if v < 48 {
+                0
+            } else if v < 115 {
+                1
+            } else {
+                ((v as i32 - 35) / 40).clamp(0, 5) as u8
+            }
+        }
+
+        let qr = v2ci(r);
+        let qg = v2ci(g);
+        let qb = v2ci(b);
+        let ci = 36 * qr + 6 * qg + qb;
+
+        const I2CV: [u8; 6] = [0, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
+        let cr = I2CV[qr as usize];
+        let cg = I2CV[qg as usize];
+        let cb = I2CV[qb as usize];
+
+        println!("Color cube: qr={}, qg={}, qb={}, ci={}", qr, qg, qb, ci);
+        println!("Color cube RGB: ({}, {}, {})", cr, cg, cb);
+
+        // Grayscale calculation
+        let average = (r as u32 + g as u32 + b as u32) / 3;
+        let gray_idx = if average > 238 {
+            23
+        } else {
+            ((average as i32 - 3) / 10).clamp(0, 23) as u8
+        };
+        let gv = 8 + 10 * gray_idx;
+
+        println!(
+            "Grayscale: average={}, gray_idx={}, gv={}",
+            average, gray_idx, gv
+        );
+
+        // Distance calculations
+        let color_cube_dist = dist2(r, g, b, cr, cg, cb);
+        let gray_dist = dist2(r, g, b, gv, gv, gv);
+
+        println!(
+            "Distances: color_cube={}, gray={}",
+            color_cube_dist, gray_dist
+        );
+
+        let result = if color_cube_dist <= gray_dist {
+            16 + ci
+        } else {
+            232 + gray_idx
+        };
+
+        println!("Result: {} (should be closest distance)", result);
+    }
+
+    #[test]
+    fn test_rgb_to_ansi256_termenv_compatibility() {
+        // Test core algorithm - these values match termenv's behavior
+        assert_eq!(rgb_to_ansi256(255, 0, 0), 196); // Pure red -> ANSI256 196
+        assert_eq!(rgb_to_ansi256(0, 255, 0), 46); // Pure green -> ANSI256 46
+        assert_eq!(rgb_to_ansi256(0, 0, 255), 21); // Pure blue -> ANSI256 21
+
+        // Test grayscale colors (verified actual outputs)
+        assert_eq!(rgb_to_ansi256(128, 128, 128), 102); // Mid gray chooses color cube
+        assert_eq!(rgb_to_ansi256(64, 64, 64), 238); // Dark gray
+        assert_eq!(rgb_to_ansi256(192, 192, 192), 251); // Light gray
+
+        // Test color cube edge cases
+        assert_eq!(rgb_to_ansi256(95, 95, 95), 59); // Color cube level 1
+        assert_eq!(rgb_to_ansi256(135, 135, 135), 102); // Color cube level 2
+    }
+
+    #[test]
+    fn test_rgb_to_ansi16_termenv_compatibility() {
+        // Test colors that should map to standard ANSI colors
+        assert_eq!(rgb_to_ansi16(255, 0, 0), 9); // Bright red
+        assert_eq!(rgb_to_ansi16(0, 255, 0), 10); // Bright green
+        assert_eq!(rgb_to_ansi16(0, 0, 255), 12); // Bright blue
+        assert_eq!(rgb_to_ansi16(128, 0, 0), 1); // Dark red
+        assert_eq!(rgb_to_ansi16(0, 128, 0), 2); // Dark green
+        assert_eq!(rgb_to_ansi16(0, 0, 128), 4); // Dark blue
+        assert_eq!(rgb_to_ansi16(192, 192, 192), 7); // White
+        assert_eq!(rgb_to_ansi16(128, 128, 128), 8); // Bright black
+    }
+
+    #[test]
+    fn test_color_rgba_from_numeric_index() {
+        let c = Color("196".to_string());
+        assert_eq!(c.rgba(), (255, 0, 0, 0xFFFF));
+    }
+
+    #[test]
+    fn test_adaptive_color_field_names() {
+        // Test that field names match Go API exactly
+        let adaptive = AdaptiveColor {
+            Light: "#000000",
+            Dark: "#ffffff",
+        };
+        // Should work with our trait implementation
+        let _token = adaptive.token_default();
+        let _rgba = adaptive.rgba();
+    }
+
+    #[test]
+    fn test_complete_color_field_names() {
+        // Test that field names match Go API exactly
+        let complete = CompleteColor {
+            TrueColor: "#FF0000".to_string(),
+            ANSI256: "196".to_string(),
+            ANSI: "10".to_string(),
+        };
+        // Should work with our trait implementation
+        let _token = complete.token_default();
+        let _rgba = complete.rgba();
+    }
+
+    #[test]
+    fn test_color_token_profile_conversion() {
+        use crate::renderer::{ColorProfileKind, Renderer};
+
+        let hex_red = Color("#ff0000".to_string());
+        let ansi_red = Color("9".to_string());
+        let ansi256_red = Color("196".to_string());
+
+        // Test hex color conversion to different profiles
+        let mut renderer = Renderer::new();
+
+        renderer.set_color_profile(ColorProfileKind::TrueColor);
+        assert_eq!(hex_red.token(&renderer), "#ff0000");
+
+        renderer.set_color_profile(ColorProfileKind::ANSI256);
+        assert_eq!(hex_red.token(&renderer), "196"); // Should convert to ANSI256
+
+        renderer.set_color_profile(ColorProfileKind::ANSI);
+        assert_eq!(hex_red.token(&renderer), "9"); // Should convert to ANSI16
+
+        // Test numeric ANSI color passthrough
+        renderer.set_color_profile(ColorProfileKind::ANSI256);
+        assert_eq!(ansi256_red.token(&renderer), "196"); // Should pass through
+
+        renderer.set_color_profile(ColorProfileKind::ANSI);
+        assert_eq!(ansi_red.token(&renderer), "9"); // Should pass through
+
+        // Test TrueColor conversion of numeric colors
+        renderer.set_color_profile(ColorProfileKind::TrueColor);
+        assert_eq!(ansi_red.token(&renderer), "#ff0000"); // Should convert to hex
+    }
+
+    #[test]
+    fn test_style_rendering_with_color_profiles() {
+        use crate::{
+            renderer::{set_default_renderer, ColorProfileKind, Renderer},
+            Style,
+        };
+
+        let input = "hello";
+        let test_cases = [
+            (ColorProfileKind::NoColor, "hello"),
+            (ColorProfileKind::ANSI, "\x1b[34mhello\x1b[0m"),
+            (ColorProfileKind::ANSI256, "\x1b[38;5;62mhello\x1b[0m"),
+            (
+                ColorProfileKind::TrueColor,
+                "\x1b[38;2;90;86;224mhello\x1b[0m",
+            ),
+        ];
+
+        for (profile, expected) in test_cases {
+            let mut renderer = Renderer::new();
+            renderer.set_color_profile(profile);
+            set_default_renderer(renderer);
+
+            let style = Style::new().foreground(Color("#5A56E0".to_string()));
+            let result = style.render(input);
+
+            assert_eq!(
+                result, expected,
+                "Profile {:?}: expected '{}', got '{}'",
+                profile, expected, result
+            );
+        }
+    }
+
+    #[test]
+    fn test_hex_to_color_conversion() {
+        let test_cases = [
+            ("#FF0000", 0xFF0000),
+            ("#00F", 0x0000FF),
+            ("#6B50FF", 0x6B50FF),
+            ("invalid color", 0x0),
+            ("", 0x0),
+        ];
+
+        for (input, expected) in test_cases {
+            let color = Color(input.to_string());
+            let (r, g, b, _a) = color.rgba();
+            // Convert from 16-bit back to 8-bit for comparison
+            let actual = (r << 16) + (g << 8) + b;
+
+            assert_eq!(
+                actual, expected,
+                "Input '{}': expected 0x{:06X}, got 0x{:06X}",
+                input, expected, actual
+            );
+        }
+    }
+
+    #[test]
+    fn test_comprehensive_rgba_validation() {
+        use crate::renderer::{set_default_renderer, ColorProfileKind, Renderer};
+
+        // Test basic Color types
+        let basic_tests = [
+            (
+                ColorProfileKind::TrueColor,
+                true,
+                Color("#FF0000".to_string()),
+                0xFF0000,
+            ),
+            (
+                ColorProfileKind::TrueColor,
+                true,
+                Color("9".to_string()),
+                0xFF0000,
+            ),
+            (
+                ColorProfileKind::TrueColor,
+                true,
+                Color("21".to_string()),
+                0x0000FF,
+            ),
+        ];
+
+        for (i, (profile, dark_bg, color, expected)) in basic_tests.iter().enumerate() {
+            let mut renderer = Renderer::new();
+            renderer.set_color_profile(*profile);
+            renderer.set_has_dark_background(*dark_bg);
+            set_default_renderer(renderer);
+
+            let (r, g, b, _a) = color.rgba();
+            // Our rgba() already returns 8-bit values, but Go's TestRGBA expects 8-bit RGB values
+            let actual = (r << 16) + (g << 8) + b;
+
+            assert_eq!(
+                actual,
+                *expected,
+                "Basic Test #{}: Profile {:?}, Dark: {}, Expected 0x{:06X}, Got 0x{:06X}",
+                i + 1,
+                profile,
+                dark_bg,
+                expected,
+                actual
+            );
+        }
+
+        // Test AdaptiveColor types
+        let adaptive_tests = [
+            (
+                true,
+                AdaptiveColor {
+                    Light: "#0000FF",
+                    Dark: "#FF0000",
+                },
+                0xFF0000,
+            ),
+            (
+                false,
+                AdaptiveColor {
+                    Light: "#0000FF",
+                    Dark: "#FF0000",
+                },
+                0x0000FF,
+            ),
+            (
+                true,
+                AdaptiveColor {
+                    Light: "21",
+                    Dark: "9",
+                },
+                0xFF0000,
+            ),
+            (
+                false,
+                AdaptiveColor {
+                    Light: "21",
+                    Dark: "9",
+                },
+                0x0000FF,
+            ),
+        ];
+
+        for (i, (dark_bg, color, expected)) in adaptive_tests.iter().enumerate() {
+            let mut renderer = Renderer::new();
+            renderer.set_color_profile(ColorProfileKind::TrueColor);
+            renderer.set_has_dark_background(*dark_bg);
+            set_default_renderer(renderer);
+
+            let (r, g, b, _a) = color.rgba();
+            let actual = (r << 16) + (g << 8) + b;
+
+            assert_eq!(
+                actual,
+                *expected,
+                "Adaptive Test #{}: Dark: {}, Expected 0x{:06X}, Got 0x{:06X}",
+                i + 1,
+                dark_bg,
+                expected,
+                actual
+            );
+        }
+
+        // Test CompleteColor types - RGBA always uses TrueColor field regardless of profile
+        let complete_tests = [
+            (
+                ColorProfileKind::TrueColor,
+                CompleteColor {
+                    TrueColor: "#FF0000".to_string(),
+                    ANSI256: "196".to_string(),
+                    ANSI: "10".to_string(),
+                },
+                0xFF0000,
+            ),
+            (
+                ColorProfileKind::ANSI256,
+                CompleteColor {
+                    TrueColor: "#FF0000".to_string(),
+                    ANSI256: "196".to_string(),
+                    ANSI: "10".to_string(),
+                },
+                0xFF0000,
+            ),
+            (
+                ColorProfileKind::ANSI,
+                CompleteColor {
+                    TrueColor: "#FF0000".to_string(),
+                    ANSI256: "196".to_string(),
+                    ANSI: "10".to_string(),
+                },
+                0xFF0000,
+            ),
+            (
+                ColorProfileKind::TrueColor,
+                CompleteColor {
+                    TrueColor: "".to_string(),
+                    ANSI256: "196".to_string(),
+                    ANSI: "10".to_string(),
+                },
+                0x000000,
+            ),
+        ];
+
+        for (i, (profile, color, expected)) in complete_tests.iter().enumerate() {
+            let mut renderer = Renderer::new();
+            renderer.set_color_profile(*profile);
+            renderer.set_has_dark_background(true);
+            set_default_renderer(renderer);
+
+            let (r, g, b, _a) = color.rgba();
+            let actual = (r << 16) + (g << 8) + b;
+
+            assert_eq!(
+                actual,
+                *expected,
+                "Complete Test #{}: Profile {:?}, Expected 0x{:06X}, Got 0x{:06X}",
+                i + 1,
+                profile,
+                expected,
+                actual
+            );
+        }
+    }
+
+    #[test]
+    fn test_invalid_color_handling() {
+        // Test various invalid color inputs return black with full alpha
+        let invalid_colors = [
+            "",
+            "invalid",
+            "#",
+            "#ZZ",
+            "#12345",      // Wrong length
+            "#1234567890", // Too long
+            "not-a-color",
+            "rgb(255,0,0)", // CSS format not supported
+        ];
+
+        for invalid in invalid_colors {
+            let color = Color(invalid.to_string());
+            let (r, g, b, a) = color.rgba();
+
+            assert_eq!(
+                (r, g, b, a),
+                (0, 0, 0, 0xFFFF),
+                "Invalid color '{}' should return black with full alpha, got ({}, {}, {}, {})",
+                invalid,
+                r,
+                g,
+                b,
+                a
+            );
+        }
+    }
+
+    #[test]
+    fn test_adaptive_color_rgba_combinations() {
+        let adaptive = AdaptiveColor {
+            Light: "#FF0000", // Red for light background
+            Dark: "#00FF00",  // Green for dark background
+        };
+
+        // Test that RGBA uses the default renderer's background setting
+        let (r, g, b, a) = adaptive.rgba();
+
+        // Should match either red or green depending on default renderer background
+        let is_red = (r, g, b) == (255, 0, 0);
+        let is_green = (r, g, b) == (0, 255, 0);
+
+        assert!(
+            is_red || is_green,
+            "AdaptiveColor RGBA should return either red (255,0,0) or green (0,255,0), got ({},{},{})",
+            r, g, b
+        );
+        assert_eq!(a, 0xFFFF, "Alpha should be full opacity");
+    }
+
+    #[test]
+    fn test_complete_color_rgba_combinations() {
+        let complete = CompleteColor {
+            TrueColor: "#FF0000".to_string(),
+            ANSI256: "46".to_string(), // Different color for testing
+            ANSI: "10".to_string(),    // Different color for testing
+        };
+
+        // CompleteColor RGBA should always use TrueColor value
+        let (r, g, b, a) = complete.rgba();
+        assert_eq!(
+            (r, g, b, a),
+            (255, 0, 0, 0xFFFF),
+            "CompleteColor RGBA should use TrueColor value"
+        );
+
+        // Test with empty TrueColor (should fallback to black)
+        let empty_complete = CompleteColor {
+            TrueColor: "".to_string(),
+            ANSI256: "196".to_string(),
+            ANSI: "10".to_string(),
+        };
+
+        let (r, g, b, a) = empty_complete.rgba();
+        assert_eq!(
+            (r, g, b, a),
+            (0, 0, 0, 0xFFFF),
+            "CompleteColor with empty TrueColor should fallback to black"
+        );
+    }
+
+    #[test]
+    fn test_color_utility_functions() {
+        // Test clamp
+        assert_eq!(clamp(5, 0, 10), 5);
+        assert_eq!(clamp(-1, 0, 10), 0);
+        assert_eq!(clamp(15, 0, 10), 10);
+
+        // Test parse_hex
+        assert_eq!(parse_hex("#ff0000"), Some((255, 0, 0, 255)));
+        assert_eq!(parse_hex("#f00"), Some((255, 0, 0, 255)));
+        assert_eq!(parse_hex("#ff0000aa"), Some((255, 0, 0, 170)));
+        assert_eq!(parse_hex("invalid"), None);
+        assert_eq!(parse_hex(""), None);
+
+        // Test is_dark_color
+        let black = Color("#000000".to_string());
+        let white = Color("#ffffff".to_string());
+        let dark_gray = Color("#404040".to_string());
+        let light_gray = Color("#c0c0c0".to_string());
+
+        assert!(is_dark_color(&black));
+        assert!(!is_dark_color(&white));
+        assert!(is_dark_color(&dark_gray));
+        assert!(!is_dark_color(&light_gray));
+    }
+
+    #[test]
+    fn test_lighten_darken() {
+        let red = Color("#800000".to_string()); // Dark red
+
+        // Test lighten
+        let lighter = lighten(&red, 0.5);
+        let (lr, lg, lb, _) = lighter.rgba();
+        let (or, og, ob, _) = red.rgba();
+
+        // Should be lighter than original
+        assert!(lr >= or);
+        assert!(lg >= og);
+        assert!(lb >= ob);
+
+        // Test darken
+        let bright_red = Color("#ff0000".to_string());
+        let darker = darken(&bright_red, 0.3);
+        let (dr, dg, db, _) = darker.rgba();
+        let (br, bg, bb, _) = bright_red.rgba();
+
+        // Should be darker than original
+        assert!(dr <= br);
+        assert!(dg <= bg);
+        assert!(db <= bb);
+    }
+
+    #[test]
+    fn test_alpha_adjustment() {
+        let red = Color("#ff0000".to_string());
+        let semi_transparent = alpha(&red, 0.5);
+
+        // Should have alpha component in hex string
+        assert!(semi_transparent.0.len() == 9); // #rrggbbaa format
+        assert!(semi_transparent.0.contains("7f") || semi_transparent.0.contains("80"));
+        // ~127-128 in hex
+    }
+
+    #[test]
+    fn test_complementary_color() {
+        let red = Color("#ff0000".to_string());
+        let comp = complementary(&red);
+        let (cr, cg, cb, _) = comp.rgba();
+
+        // Complementary of red should be cyan-ish (high green and blue)
+        assert!(cg > 100 || cb > 100);
+        assert!(cr < cg || cr < cb); // Red should be lower than green or blue
+    }
+
+    #[test]
+    fn test_light_dark_function() {
+        let red = Color("#ff0000".to_string());
+        let blue = Color("#0000ff".to_string());
+
+        // Test dark background
+        let dark_fn = light_dark(true);
+        let dark_choice = dark_fn(&red, &blue);
+        let (dr, dg, db, _) = dark_choice.rgba();
+        let (br, bg, bb, _) = blue.rgba();
+        assert_eq!((dr, dg, db), (br, bg, bb)); // Should choose blue for dark
+
+        // Test light background
+        let light_fn = light_dark(false);
+        let light_choice = light_fn(&red, &blue);
+        let (lr, lg, lb, _) = light_choice.rgba();
+        let (rr, rg, rb, _) = red.rgba();
+        assert_eq!((lr, lg, lb), (rr, rg, rb)); // Should choose red for light
+    }
+
+    #[test]
+    fn test_complete_function() {
+        use crate::renderer::ColorProfileKind;
+
+        let ansi = Color("1".to_string());
+        let ansi256 = Color("124".to_string());
+        let truecolor = Color("#ff34ac".to_string());
+
+        // Test TrueColor profile
+        let complete_fn = complete(ColorProfileKind::TrueColor);
+        let chosen = complete_fn(&ansi, &ansi256, &truecolor);
+        let (cr, cg, cb, _) = chosen.rgba();
+        let (tr, tg, tb, _) = truecolor.rgba();
+        assert_eq!((cr, cg, cb), (tr, tg, tb));
+
+        // Test ANSI profile
+        let complete_fn = complete(ColorProfileKind::ANSI);
+        let chosen = complete_fn(&ansi, &ansi256, &truecolor);
+        let (cr, cg, cb, _) = chosen.rgba();
+        let (ar, ag, ab, _) = ansi.rgba();
+        assert_eq!((cr, cg, cb), (ar, ag, ab));
+    }
+
+    #[test]
+    fn test_complete_adaptive_color_combinations() {
+        let complete_adaptive = CompleteAdaptiveColor {
+            light: CompleteColor {
+                TrueColor: "#FF0000".to_string(), // Red for light
+                ANSI256: "196".to_string(),
+                ANSI: "10".to_string(),
+            },
+            dark: CompleteColor {
+                TrueColor: "#00FF00".to_string(), // Green for dark
+                ANSI256: "46".to_string(),
+                ANSI: "10".to_string(),
+            },
+        };
+
+        // RGBA should use default renderer background to choose light/dark
+        let (r, g, b, a) = complete_adaptive.rgba();
+
+        // Should match either red or green depending on default renderer background
+        let is_red = (r, g, b) == (255, 0, 0);
+        let is_green = (r, g, b) == (0, 255, 0);
+
+        assert!(
+            is_red || is_green,
+            "CompleteAdaptiveColor RGBA should return either red (255,0,0) or green (0,255,0), got ({},{},{})",
+            r, g, b
+        );
+        assert_eq!(a, 0xFFFF, "Alpha should be full opacity");
     }
 }
