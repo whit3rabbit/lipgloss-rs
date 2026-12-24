@@ -33,8 +33,7 @@ fn main() {
         .height(5)                    // Minimum height constraint  
         .align_horizontal(CENTER)     // Center content within width
         .align_vertical(CENTER)       // Center content within height
-        .border_style(rounded_border())
-        .border(true, true, true, true)
+        .border(rounded_border())
         .color_whitespace(true);      // Fill background in whitespace
 
     println!("{}", style.render("Hello, kitty."));
@@ -429,8 +428,7 @@ use lipgloss_extras::lipgloss::{normal_border, rounded_border, thick_border, blo
 
 // Add a purple, rectangular border that auto-extends to width/height
 let style = Style::new()
-    .border_style(normal_border())
-    .border(true, true, true, true)
+    .border(normal_border())
     .border_foreground(Color::from("63"))
     .width(25)
     .height(5);
@@ -456,8 +454,7 @@ let my_cute_border = Border::new(
 );
 
 let custom_style = Style::new()
-    .border_style(my_cute_border)
-    .border(true, true, true, true)
+    .border(my_cute_border)
     .width(22)
     .height(3);
 ```
